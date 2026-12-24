@@ -1,0 +1,91 @@
+"""
+MongoDB persistence helpers.
+
+Every save/load goes through here.
+Falls back to an in-memory dict when MongoDB is unreachable so the app
+keeps working even without a DB connection.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, Optional, Type, TypeVar
+
+from pydantic import BaseModel
+from pymongo.errors import PyMongoError
+
+logger = logging.getLogger(__name__)
+T = TypeVar("T", bound=BaseModel)
+
+# ── in-memory fallback ────────────────────────────────────────────────────────
+_mem: Dict[str, Dict[str, Any]] = {}
+
+
+def _col(name: str):
+    from app.core.database import col
+    return col(name)
+
+
+# ── Public API ────────────────────────────────────────────────────────────────
+
+def save(collection: str, key_field: str, key_value: str, obj: BaseModel) -> None:
+    doc = obj.model_dump(mode="json")
+    doc["_key"] = key_value
+    # in-memory always
+    _mem.setdefault(collection, {})[key_value] = doc
+    # MongoDB
+    try:
+        _col(collection).replace_one(
+            {key_field: key_value}, doc, upsert=True
+        )
+    except PyMongoError as exc:
+        logger.debug("MongoDB save skipped (%s/%s): %s", collection, key_value, exc)
+
+
+def load(collection: str, key_field: str, key_value: str, model: Type[T]) -> Optional[T]:
+    # Try MongoDB first
+    try:
+        doc = _col(collection).find_one({key_field: key_value}, {"_id": 0})
+        if doc:
+            _mem.setdefault(collection, {})[key_value] = doc
+            return model.model_validate(doc)
+    except PyMongoError:
+        pass
+    # Fallback to memory
+    doc = _mem.get(collection, {}).get(key_value)
+    if doc:
+        return model.model_validate(doc)
+    return None
+
+
+def load_all(collection: str, key_field: str, model: Type[T]) -> Dict[str, T]:
+    result: Dict[str, T] = {}
+    # Try MongoDB
+    try:
+        for doc in _col(collection).find({}, {"_id": 0}):
+            k = doc.get(key_field) or doc.get("_key")
+            if k:
+                try:
+                    result[k] = model.model_validate(doc)
+                except Exception:
+                    pass
+        # Cache in memory
+        for k, obj in result.items():
+            _mem.setdefault(collection, {})[k] = obj.model_dump(mode="json")
+        return result
+    except PyMongoError:
+        pass
+    # Fallback to memory
+    for k, doc in _mem.get(collection, {}).items():
+        try:
+            result[k] = model.model_validate(doc)
+        except Exception:
+            pass
+    return result
+
+
+def delete(collection: str, key_field: str, key_value: str) -> None:
+    _mem.get(collection, {}).pop(key_value, None)
+    try:
+        _col(collection).delete_many({key_field: key_value})
+    except PyMongoError:
+        pass

@@ -1,0 +1,115 @@
+"""
+MongoDB persistence helpers — fast in-memory fallback.
+
+When MongoDB is unreachable, every operation degrades immediately to
+the in-memory dict with zero blocking time.  Once MongoDB comes up
+(e.g. after the user installs it), saves start persisting automatically.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, Optional, Type, TypeVar
+
+from pydantic import BaseModel
+from pymongo.errors import PyMongoError
+
+logger = logging.getLogger(__name__)
+T = TypeVar("T", bound=BaseModel)
+
+# ── in-memory store (always used as primary cache) ────────────────────────────
+_mem: Dict[str, Dict[str, Any]] = {}
+
+# Track whether MongoDB is currently reachable (checked on first save/load)
+_mongo_ok: Optional[bool] = None
+
+
+def _col(name: str):
+    from app.core.database import col
+    return col(name)
+
+
+def _check_mongo() -> bool:
+    """Return True if MongoDB answered a ping within 1 second."""
+    global _mongo_ok
+    if _mongo_ok is True:
+        return True
+    try:
+        from app.core.database import get_client
+        get_client().admin.command("ping", serverSelectionTimeoutMS=1000)
+        if not _mongo_ok:
+            logger.info("MongoDB is now reachable — data will be persisted.")
+        _mongo_ok = True
+        return True
+    except Exception:
+        _mongo_ok = False
+        return False
+
+
+# ── Public API ────────────────────────────────────────────────────────────────
+
+def save(collection: str, key_field: str, key_value: str, obj: BaseModel) -> None:
+    doc = obj.model_dump(mode="json")
+    doc["_key"] = key_value
+    _mem.setdefault(collection, {})[key_value] = doc
+    if not _check_mongo():
+        return
+    try:
+        _col(collection).replace_one({key_field: key_value}, doc, upsert=True)
+        logger.debug("Saved %s/%s to MongoDB.", collection, key_value)
+    except PyMongoError as exc:
+        logger.debug("MongoDB save failed (%s/%s): %s", collection, key_value, exc)
+        _mongo_ok = None   # will re-check next time
+
+
+def load(collection: str, key_field: str, key_value: str, model: Type[T]) -> Optional[T]:
+    # Hit in-memory first (fast path)
+    cached = _mem.get(collection, {}).get(key_value)
+    if cached:
+        return model.model_validate(cached)
+    # Try MongoDB
+    if _check_mongo():
+        try:
+            doc = _col(collection).find_one({key_field: key_value}, {"_id": 0})
+            if doc:
+                _mem.setdefault(collection, {})[key_value] = doc
+                return model.model_validate(doc)
+        except PyMongoError:
+            pass
+    return None
+
+
+def load_all(collection: str, key_field: str, model: Type[T]) -> Dict[str, T]:
+    result: Dict[str, T] = {}
+
+    # Try MongoDB (non-blocking — skip if unreachable)
+    if _check_mongo():
+        try:
+            for doc in _col(collection).find({}, {"_id": 0}):
+                k = doc.get(key_field) or doc.get("_key")
+                if k:
+                    try:
+                        obj = model.model_validate(doc)
+                        result[k] = obj
+                        _mem.setdefault(collection, {})[k] = doc
+                    except Exception:
+                        pass
+            return result
+        except PyMongoError:
+            pass
+
+    # Fallback: return whatever is in memory
+    for k, doc in _mem.get(collection, {}).items():
+        try:
+            result[k] = model.model_validate(doc)
+        except Exception:
+            pass
+    return result
+
+
+def delete(collection: str, key_field: str, key_value: str) -> None:
+    _mem.get(collection, {}).pop(key_value, None)
+    if _check_mongo():
+        try:
+            _col(collection).delete_many({key_field: key_value})
+        except PyMongoError:
+            pass
