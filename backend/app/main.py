@@ -4,6 +4,9 @@ Only videos you explicitly upload appear in the system.
 All pipeline results are stored in MongoDB.
 """
 from __future__ import annotations
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 import logging
 from contextlib import asynccontextmanager
@@ -67,3 +70,14 @@ app.mount("/annotated", StaticFiles(directory=str(settings.annotated_dir)),name=
 def health():
     from app.core.database import ping_db as _ping
     return {"status": "ok", "version": "1.0.0", "mongodb": _ping()}
+FRONTEND_DIST = (
+    Path(__file__).resolve().parents[2]
+    / "frontend"
+    / "dist"
+)
+
+app.mount(
+    "/",
+    StaticFiles(directory=str(FRONTEND_DIST), html=True),
+    name="frontend"
+)
