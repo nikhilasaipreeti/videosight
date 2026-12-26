@@ -1,4 +1,4 @@
-# Python
+﻿# Python
 __pycache__/
 *.py[cod]
 *.pyo
@@ -6,27 +6,38 @@ __pycache__/
 venv/
 env/
 *.egg-info/
-dist/
-build/
 
-# Environment
+# Environment - never commit secrets
 .env
 *.env
+backend/.env
 
-# Storage (large files)
+# Storage (large binary files)
 storage/videos/
 storage/extracted_frames/
 storage/annotated_frames/
+storage/enrolled_faces/
+storage/state/
+storage/*.mp4
+storage/*.xml
+storage/*.yml
+
+# Frontend build output (built on Render)
+frontend/dist/
+frontend/node_modules/
+frontend/build/
+frontend/.env.local
 
 # IDE
-.vscode/
 .idea/
 
 # OS
 .DS_Store
 Thumbs.db
 
-# Node / React (Phase 12)
-frontend/node_modules/
-frontend/build/
-frontend/.env.local
+# Test artifacts
+backend/.pytest_cache/
+backend/tests/__pycache__/
+
+# YOLO weights (large - download on deploy)
+backend/yolov8n.pt

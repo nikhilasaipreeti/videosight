@@ -3,10 +3,13 @@
 //  @ts-check
 //  API: https://code.visualstudio.com/api/references/vscode-api
 
+/** @param {ExtensionContext} _context */
 function activate(_context) {
-   window.showInformationMessage('Hello, World!');
+    window.showInformationMessage('Hello, World!');
 }
 
 function deactivate() {}
 
-module.exports = { activate, deactivate }
+module.exports = { activate, deactivate 
+    
+}
