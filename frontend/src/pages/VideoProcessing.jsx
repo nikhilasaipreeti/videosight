@@ -24,6 +24,7 @@ const StepIcon = ({ s }) => {
 export default function VideoProcessing() {
   const [videoId, setVideoId] = useState('')
   const [mode,    setMode]    = useState('every_second')
+  const [everyN,  setEveryN]  = useState(5)
   const [conf,    setConf]    = useState(0.25)
   const [status,  setStatus]  = useState({})
   const [msgs,    setMsgs]    = useState({})
@@ -39,11 +40,25 @@ export default function VideoProcessing() {
     try { const r = await fn(); mark(k, 'done', r.data?.message || 'Done'); return r.data }
     catch (e) { mark(k, 'error', e.response?.data?.detail || 'Failed'); throw e }
   }
+  const extractSelectedFrames = async () => {
+    const frameResult = await run(
+      'frames',
+      () => extractFrames(videoId, mode, mode === 'every_n_frames' ? everyN : undefined),
+    )
+    mark('frames', 'done', `${frameResult.frames_extracted} frames extracted (${frameResult.extraction_mode}).`)
+  }
+  const runFramesOnly = async () => {
+    if (!videoId) { setError('Select a video first.'); return }
+    setError(''); setStatus({}); setMsgs({}); setRunning(true)
+    try { await extractSelectedFrames() }
+    catch (e) { setError(e.response?.data?.detail || 'Frame extraction failed.') }
+    finally { setRunning(false) }
+  }
   const runAll = async () => {
     if (!videoId) { setError('Select a video first.'); return }
     setError(''); setStatus({}); setMsgs({}); setRunning(true)
     try {
-      await run('frames',    () => extractFrames(videoId, mode))
+      await extractSelectedFrames()
       await run('detection', () => runDetection(videoId, conf))
       await run('tracking',  () => runTracking(videoId, conf))
       await run('faces',     () => runFaces(videoId))
@@ -79,6 +94,15 @@ export default function VideoProcessing() {
               <option value="every_n_frames">Every N frames</option>
             </select>
           </div>
+          {mode === 'every_n_frames' && (
+            <div>
+              <label className="text-xs text-slate-500 block mb-1.5 font-medium">Extract every N frames</label>
+              <input type="number" min="1" step="1" value={everyN}
+                onChange={e => setEveryN(Math.max(1, Number.parseInt(e.target.value, 10) || 1))}
+                className="w-full border border-slate-200 bg-white text-slate-700 rounded-xl px-3 py-2.5 text-sm
+                  focus:outline-none focus:ring-2 focus:ring-purple-400"/>
+            </div>
+          )}
           <div>
             <label className="text-xs text-slate-500 block mb-1.5 font-medium">Confidence threshold</label>
             <input type="number" min="0.01" max="1" step="0.05" value={conf}
@@ -87,12 +111,19 @@ export default function VideoProcessing() {
                 focus:outline-none focus:ring-2 focus:ring-purple-400"/>
           </div>
         </div>
-        <button onClick={runAll} disabled={running || !videoId}
-          className="btn-primary w-full disabled:opacity-40 flex items-center justify-center gap-2 py-3">
-          {running
-            ? <><Loader size={16} className="animate-spin"/> Running pipeline…</>
-            : '▶  Run Full Pipeline'}
-        </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button onClick={runAll} disabled={running || !videoId}
+            className="btn-primary w-full disabled:opacity-40 flex items-center justify-center gap-2 py-3">
+            {running
+              ? <><Loader size={16} className="animate-spin"/> Processing…</>
+              : '▶  Run Full Pipeline'}
+          </button>
+          <button onClick={runFramesOnly} disabled={running || !videoId}
+            className="w-full border border-purple-200 text-purple-700 rounded-xl font-semibold
+              hover:bg-purple-50 disabled:opacity-40 py-3">
+            Extract Frames Only
+          </button>
+        </div>
       </div>
 
       {/* Progress */}

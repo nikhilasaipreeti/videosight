@@ -250,6 +250,31 @@ def test_extract_frames_every_n(test_video_path):
     assert data["frames_extracted"] == 5
 
 
+def test_extract_frames_mode_is_saved_for_preview(test_video_path):
+    with open(test_video_path, "rb") as f:
+        up = client.post(
+            "/api/videos/upload",
+            files={"file": ("test_video.mp4", f, "video/mp4")},
+        )
+    video_id = up.json()["video_id"]
+
+    extracted = client.post(
+        f"/api/videos/{video_id}/extract?mode=every_n_frames&every_n=7"
+    )
+    assert extracted.status_code == 200, extracted.text
+    result = extracted.json()
+
+    # 50 frames at step 7: frame numbers 0, 7, ..., 49.
+    assert result["frames_extracted"] == 8
+    assert result["extraction_mode"] == "every_n_frames"
+    assert result["frames"][-1]["frame_number"] == 49
+
+    saved = client.get(f"/api/videos/{video_id}/frames")
+    assert saved.status_code == 200
+    assert saved.json()["extraction_mode"] == "every_n_frames"
+    assert saved.json()["frames_extracted"] == 8
+
+
 # ---------------------------------------------------------------------------
 # Test: list frames and serve frame image
 # ---------------------------------------------------------------------------
