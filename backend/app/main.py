@@ -105,10 +105,11 @@ app.mount(
 
 @app.get("/health", tags=["System"])
 def health():
+    mongodb_available = ping_db()
     return {
-        "status": "ok",
+        "status": "ok" if mongodb_available else "degraded",
         "version": "1.0.0",
-        "mongodb": ping_db(),
+        "mongodb": mongodb_available,
     }
 
 

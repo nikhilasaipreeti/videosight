@@ -66,9 +66,14 @@ async def upload_video(file: UploadFile = File(...)):
     if not db.save("videos", "video_id", meta.video_id, meta):
         _video_store.pop(meta.video_id, None)
         Path(meta.file_path).unlink(missing_ok=True)
+        mongo_error = db.last_mongo_error() or "unknown MongoDB error"
         raise HTTPException(
             status_code=503,
-            detail="Video metadata could not be saved to MongoDB. The upload was not confirmed.",
+            detail=(
+                f"MongoDB save failed ({mongo_error}). Upload was not confirmed. "
+                "Check the Render MONGODB_URI, Atlas cluster status, and Atlas Network Access "
+                "IP allowlist; then retry."
+            ),
         )
     return VideoUploadResponse(
         video_id=meta.video_id, original_filename=meta.original_filename,

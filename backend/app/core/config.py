@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     # ── MongoDB ───────────────────────────────────────────────────────────────
     mongodb_uri: str = Field("mongodb://localhost:27017", alias="MONGODB_URI")
     mongodb_db_name: str = Field("video_tracking", alias="MONGODB_DB_NAME")
+    mongodb_server_selection_timeout_ms: int = Field(
+        5000, alias="MONGODB_SERVER_SELECTION_TIMEOUT_MS"
+    )
 
     # ── Storage ───────────────────────────────────────────────────────────────
     storage_root: Path = Field(

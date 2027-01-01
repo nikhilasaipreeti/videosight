@@ -21,6 +21,7 @@ _mem: Dict[str, Dict[str, Any]] = {}
 
 # Track whether MongoDB is currently reachable (checked on first save/load)
 _mongo_ok: Optional[bool] = None
+_mongo_error: Optional[str] = None
 
 
 def _col(name: str):
@@ -29,25 +30,34 @@ def _col(name: str):
 
 
 def _check_mongo() -> bool:
-    """Return True if MongoDB answered a ping within 1 second."""
-    global _mongo_ok
+    """Return True if MongoDB answers a ping within the configured timeout."""
+    global _mongo_ok, _mongo_error
     if _mongo_ok is True:
         return True
     try:
         from app.core.database import get_client
-        get_client().admin.command("ping", serverSelectionTimeoutMS=1000)
+        get_client().admin.command("ping")
         if not _mongo_ok:
             logger.info("MongoDB is now reachable — data will be persisted.")
         _mongo_ok = True
+        _mongo_error = None
         return True
-    except Exception:
+    except PyMongoError as exc:
         _mongo_ok = False
+        _mongo_error = type(exc).__name__
+        logger.warning("MongoDB connectivity check failed (%s): %s", _mongo_error, exc)
         return False
+
+
+def last_mongo_error() -> Optional[str]:
+    """Return the last MongoDB failure category without exposing credentials."""
+    return _mongo_error
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
 def save(collection: str, key_field: str, key_value: str, obj: BaseModel) -> bool:
+    global _mongo_ok, _mongo_error
     doc = obj.model_dump(mode="json")
     doc["_key"] = key_value
     _mem.setdefault(collection, {})[key_value] = doc
@@ -56,12 +66,15 @@ def save(collection: str, key_field: str, key_value: str, obj: BaseModel) -> boo
     try:
         result = _col(collection).replace_one({key_field: key_value}, doc, upsert=True)
         if not result.acknowledged:
+            _mongo_error = "UnacknowledgedWrite"
             return False
+        _mongo_error = None
         logger.debug("Saved %s/%s to MongoDB.", collection, key_value)
         return True
     except PyMongoError as exc:
-        logger.debug("MongoDB save failed (%s/%s): %s", collection, key_value, exc)
-        _mongo_ok = None   # will re-check next time
+        _mongo_error = type(exc).__name__
+        logger.error("MongoDB save failed (%s/%s, %s): %s", collection, key_value, _mongo_error, exc)
+        _mongo_ok = None
         return False
 
 

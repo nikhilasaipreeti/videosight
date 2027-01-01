@@ -26,9 +26,9 @@ def get_client() -> MongoClient:
         _client = MongoClient(
             settings.mongodb_uri,
             tlsCAFile=certifi.where(),
-            serverSelectionTimeoutMS=15_000,
-            connectTimeoutMS=15_000,
-            socketTimeoutMS=15_000,
+            serverSelectionTimeoutMS=settings.mongodb_server_selection_timeout_ms,
+            connectTimeoutMS=settings.mongodb_server_selection_timeout_ms,
+            socketTimeoutMS=settings.mongodb_server_selection_timeout_ms,
         )
     return _client
 
