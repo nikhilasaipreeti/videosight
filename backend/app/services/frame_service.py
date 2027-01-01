@@ -38,6 +38,8 @@ def extract_frames(
     video: VideoMetadata,
     mode: str | None = None,
     every_n: int | None = None,
+    frame_count: int | None = None,
+    frames_per_second: int | None = None,
 ) -> FrameExtractionResult:
     """
     Extract frames from *video* and write them to disk.
@@ -53,7 +55,7 @@ def extract_frames(
     mode = mode or settings.frame_extraction_mode
     every_n = every_n or settings.frame_extraction_n
 
-    if mode not in ("every_frame", "every_second", "every_n_frames"):
+    if mode not in ("every_frame", "every_second", "every_n_frames", "frames_per_second"):
         raise HTTPException(
             status_code=400,
             detail=f"Unknown extraction mode '{mode}'. "
@@ -63,6 +65,8 @@ def extract_frames(
     # Build the output directory for this video
     output_dir = settings.frames_dir / video.video_id
     output_dir.mkdir(parents=True, exist_ok=True)
+    for stale in output_dir.glob("frame_*.jpg"):
+        stale.unlink(missing_ok=True)
 
     cap = cv2.VideoCapture(video.file_path)
     if not cap.isOpened():
@@ -72,7 +76,26 @@ def extract_frames(
         )
 
     fps = video.fps
+    if fps <= 0:
+        cap.release()
+        raise HTTPException(status_code=422, detail="Video FPS is invalid.")
     step = _compute_step(mode, fps, every_n)
+
+    if frame_count is not None:
+        if frame_count < 1:
+            raise HTTPException(status_code=400, detail="frame_count must be a positive integer.")
+        frame_count = min(frame_count, video.total_frames)
+        selected_indices = (
+            {round(i * (video.total_frames - 1) / (frame_count - 1)) for i in range(frame_count)}
+            if frame_count > 1 else {0}
+        )
+    elif frames_per_second is not None:
+        if frames_per_second < 1:
+            raise HTTPException(status_code=400, detail="frames_per_second must be a positive integer.")
+        step = max(1, round(fps / frames_per_second))
+        selected_indices = None
+    else:
+        selected_indices = None
 
     frames: list[FrameMetadata] = []
     frame_index = 0        # sequential counter among *extracted* frames
@@ -88,7 +111,12 @@ def extract_frames(
         if not ret:
             break
 
-        if frame_number % step == 0:
+        should_extract = (
+            frame_number in selected_indices
+            if selected_indices is not None
+            else frame_number % step == 0
+        )
+        if should_extract:
             timestamp_sec = frame_number / fps if fps > 0 else 0.0
             filename = f"frame_{frame_index + 1:04d}.jpg"
             file_path = output_dir / filename
@@ -121,6 +149,12 @@ def extract_frames(
         frame_number += 1
 
     cap.release()
+
+    if not frames:
+        raise HTTPException(
+            status_code=422,
+            detail="No readable frames could be extracted from the video.",
+        )
 
     logger.info(
         "Extraction complete | video=%s | extracted=%d frames → %s",

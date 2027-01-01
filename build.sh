@@ -11,9 +11,10 @@ echo "=== Installing Python dependencies ==="
 pip install -r backend/requirements.txt
 
 echo "=== Creating storage directories ==="
-mkdir -p /tmp/storage/videos
-mkdir -p /tmp/storage/extracted_frames
-mkdir -p /tmp/storage/annotated_frames
-mkdir -p /tmp/storage/enrolled_faces
+STORAGE_DIR="${STORAGE_ROOT:-/tmp/storage}"
+mkdir -p "$STORAGE_DIR/videos"
+mkdir -p "$STORAGE_DIR/extracted_frames"
+mkdir -p "$STORAGE_DIR/annotated_frames"
+mkdir -p "$STORAGE_DIR/enrolled_faces"
 
 echo "=== Build complete ==="

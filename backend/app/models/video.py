@@ -31,8 +31,10 @@ class VideoMetadata(BaseModel):
     duration_seconds: float
     source: str = "local_upload"  # "local_upload" | "youtube"
     source_url: Optional[str] = None
+    file_sha256: Optional[str] = None
     created_at: datetime = Field(default_factory=datetime.utcnow)
-    status: str = "uploaded"     # "uploaded" | "processing" | "done" | "error"
+    status: str = "uploaded"     # "uploaded" | "processing" | "completed" | "failed"
+    processing_error: Optional[str] = None
 
 
 class VideoUploadResponse(BaseModel):

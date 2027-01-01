@@ -33,7 +33,9 @@ def run_detection(video_id: str,
     if not extraction: raise HTTPException(400, "Extract frames first.")
     summary = detection_service.run_detection(video, extraction, confidence, model)
     _detection_store[video_id] = summary
-    db.save("detections", "video_id", video_id, summary)
+    if not db.save("detections", "video_id", video_id, summary):
+        _detection_store.pop(video_id, None)
+        raise HTTPException(503, "Detection completed, but its results could not be persisted.")
     return summary
 
 

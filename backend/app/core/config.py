@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     # ── API ───────────────────────────────────────────────────────────────────
     api_host: str = Field("0.0.0.0", alias="API_HOST")
     api_port: int = Field(8000, alias="API_PORT")
+    cors_origins: str = Field("", alias="CORS_ORIGINS")
 
     # Allowed video MIME types / extensions
     allowed_video_extensions: tuple[str, ...] = (".mp4", ".avi", ".mov", ".mkv")
@@ -61,4 +62,9 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+backend_dir = Path(__file__).resolve().parents[2]
+for field_name in ("storage_root", "videos_dir", "frames_dir", "annotated_dir"):
+    path = getattr(settings, field_name)
+    if not path.is_absolute():
+        setattr(settings, field_name, (backend_dir / path).resolve())
 settings.ensure_storage_dirs()

@@ -34,7 +34,9 @@ def run_tracking(video_id: str,
     if not extraction: raise HTTPException(400, "Extract frames first.")
     summary = tracking_service.run_tracking(video, extraction, confidence, model, tracker)
     _tracking_store[video_id] = summary
-    db.save("tracking", "video_id", video_id, summary)
+    if not db.save("tracking", "video_id", video_id, summary):
+        _tracking_store.pop(video_id, None)
+        raise HTTPException(503, "Tracking completed, but its results could not be persisted.")
     return summary
 
 

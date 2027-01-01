@@ -40,8 +40,36 @@ def _load():
 async def upload_video(file: UploadFile = File(...)):
     _load()
     meta = await video_service.ingest_upload(file)
+
+    existing = db.find_by_field(
+        "videos", "file_sha256", meta.file_sha256, VideoMetadata
+    ) if meta.file_sha256 else None
+    if existing:
+        if not Path(existing.file_path).exists():
+            existing = None
+    if existing:
+        Path(meta.file_path).unlink(missing_ok=True)
+        _video_store[existing.video_id] = existing
+        return VideoUploadResponse(
+            video_id=existing.video_id,
+            original_filename=existing.original_filename,
+            file_size_bytes=existing.file_size_bytes,
+            fps=existing.fps,
+            width=existing.width,
+            height=existing.height,
+            total_frames=existing.total_frames,
+            duration_seconds=existing.duration_seconds,
+            message="This video was already uploaded; existing video ID returned.",
+        )
+
     _video_store[meta.video_id] = meta
-    db.save("videos", "video_id", meta.video_id, meta)
+    if not db.save("videos", "video_id", meta.video_id, meta):
+        _video_store.pop(meta.video_id, None)
+        Path(meta.file_path).unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=503,
+            detail="Video metadata could not be saved to MongoDB. The upload was not confirmed.",
+        )
     return VideoUploadResponse(
         video_id=meta.video_id, original_filename=meta.original_filename,
         file_size_bytes=meta.file_size_bytes, fps=meta.fps,
@@ -56,7 +84,13 @@ async def import_youtube(url: str = Form(...)):
     path = await download_youtube_video(url)
     meta = video_service.ingest_local_path(path, source_url=url)
     _video_store[meta.video_id] = meta
-    db.save("videos", "video_id", meta.video_id, meta)
+    if not db.save("videos", "video_id", meta.video_id, meta):
+        _video_store.pop(meta.video_id, None)
+        Path(meta.file_path).unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=503,
+            detail="Video metadata could not be saved to MongoDB. The import was not confirmed.",
+        )
     return VideoUploadResponse(
         video_id=meta.video_id, original_filename=meta.original_filename,
         file_size_bytes=meta.file_size_bytes, fps=meta.fps,
@@ -96,14 +130,38 @@ def delete_video(video_id: str):
 @router.post("/{video_id}/extract", response_model=FrameExtractionResult)
 def extract_frames(
     video_id: str,
-    mode: Optional[Literal["every_frame","every_second","every_n_frames"]] = Query(None),
+    mode: Optional[Literal["every_frame","every_second","every_n_frames","frames_per_second"]] = Query(None),
     every_n: Optional[int] = Query(None, ge=1),
+    frame_count: Optional[int] = Query(None, ge=1),
+    frames_per_second: Optional[int] = Query(None, ge=1),
 ):
     _load()
     meta = _v404(video_id)
-    result = frame_service.extract_frames(meta, mode=mode, every_n=every_n)
+    meta.status = "processing"
+    meta.processing_error = None
+    db.save("videos", "video_id", video_id, meta)
+    try:
+        result = frame_service.extract_frames(
+            meta,
+            mode=mode,
+            every_n=every_n,
+            frame_count=frame_count,
+            frames_per_second=frames_per_second,
+        )
+    except Exception as exc:
+        meta.status = "failed"
+        meta.processing_error = str(getattr(exc, "detail", exc))
+        db.save("videos", "video_id", video_id, meta)
+        raise
     _frame_store[video_id] = result
-    db.save("frames", "video_id", video_id, result)
+    if not db.save("frames", "video_id", video_id, result):
+        meta.status = "failed"
+        meta.processing_error = "Frame metadata could not be saved to MongoDB."
+        db.save("videos", "video_id", video_id, meta)
+        raise HTTPException(503, "Frame extraction completed, but metadata could not be persisted.")
+    meta.status = "completed"
+    meta.processing_error = None
+    db.save("videos", "video_id", video_id, meta)
     return result
 
 

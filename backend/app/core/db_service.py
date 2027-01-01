@@ -47,18 +47,40 @@ def _check_mongo() -> bool:
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
-def save(collection: str, key_field: str, key_value: str, obj: BaseModel) -> None:
+def save(collection: str, key_field: str, key_value: str, obj: BaseModel) -> bool:
     doc = obj.model_dump(mode="json")
     doc["_key"] = key_value
     _mem.setdefault(collection, {})[key_value] = doc
     if not _check_mongo():
-        return
+        return False
     try:
-        _col(collection).replace_one({key_field: key_value}, doc, upsert=True)
+        result = _col(collection).replace_one({key_field: key_value}, doc, upsert=True)
+        if not result.acknowledged:
+            return False
         logger.debug("Saved %s/%s to MongoDB.", collection, key_value)
+        return True
     except PyMongoError as exc:
         logger.debug("MongoDB save failed (%s/%s): %s", collection, key_value, exc)
         _mongo_ok = None   # will re-check next time
+        return False
+
+
+def find_by_field(collection: str, field: str, value: str, model: Type[T]) -> Optional[T]:
+    """Find and validate one document without exposing Mongo internals."""
+    if _check_mongo():
+        try:
+            doc = _col(collection).find_one({field: value}, {"_id": 0})
+            if doc:
+                return model.model_validate(doc)
+        except (PyMongoError, Exception):
+            pass
+    for doc in _mem.get(collection, {}).values():
+        if doc.get(field) == value:
+            try:
+                return model.model_validate(doc)
+            except Exception:
+                pass
+    return None
 
 
 def load(collection: str, key_field: str, key_value: str, model: Type[T]) -> Optional[T]:

@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import shutil
 import uuid
+import hashlib
 from pathlib import Path
 from typing import Optional
 
@@ -37,13 +38,25 @@ async def ingest_upload(upload: UploadFile) -> VideoMetadata:
     Raises HTTPException (400) on validation failure.
     """
     _validate_extension(upload.filename)
+    allowed_types = {
+        "video/mp4",
+        "video/x-msvideo",
+        "video/quicktime",
+        "video/x-matroska",
+        "application/octet-stream",
+    }
+    if upload.content_type and upload.content_type not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported MIME type '{upload.content_type}'.",
+        )
 
     video_id = _new_video_id()
     ext = Path(upload.filename).suffix.lower()
     stored_filename = f"{video_id}{ext}"
     dest_path = settings.videos_dir / stored_filename
 
-    file_size = await _save_upload(upload, dest_path)
+    file_size, sha256 = await _save_upload(upload, dest_path)
     _validate_size(file_size, upload.filename)
 
     metadata = _extract_metadata(
@@ -53,6 +66,7 @@ async def ingest_upload(upload: UploadFile) -> VideoMetadata:
         file_path=str(dest_path),
         file_size_bytes=file_size,
         source="local_upload",
+        file_sha256=sha256,
     )
 
     logger.info(
@@ -99,6 +113,7 @@ def ingest_local_path(file_path: str | Path, source_url: Optional[str] = None) -
         file_size_bytes=file_size,
         source=source,
         source_url=source_url,
+        file_sha256=None,
     )
 
     logger.info(
@@ -132,6 +147,8 @@ def _validate_extension(filename: str) -> None:
 
 def _validate_size(size_bytes: int, filename: str) -> None:
     limit = settings.max_video_size_mb * 1024 * 1024
+    if size_bytes <= 0:
+        raise HTTPException(status_code=400, detail=f"File '{filename}' is empty.")
     if size_bytes > limit:
         raise HTTPException(
             status_code=400,
@@ -142,19 +159,21 @@ def _validate_size(size_bytes: int, filename: str) -> None:
         )
 
 
-async def _save_upload(upload: UploadFile, dest: Path) -> int:
+async def _save_upload(upload: UploadFile, dest: Path) -> tuple[int, str]:
     """Stream the upload to disk and return the file size in bytes."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     written = 0
+    digest = hashlib.sha256()
     try:
         with open(dest, "wb") as f:
             while chunk := await upload.read(1024 * 1024):  # 1 MB chunks
                 f.write(chunk)
+                digest.update(chunk)
                 written += len(chunk)
     except Exception as exc:
         dest.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"Failed to save file: {exc}") from exc
-    return written
+    return written, digest.hexdigest()
 
 
 def _extract_metadata(
@@ -165,6 +184,7 @@ def _extract_metadata(
     file_size_bytes: int,
     source: str,
     source_url: Optional[str] = None,
+    file_sha256: Optional[str] = None,
 ) -> VideoMetadata:
     """
     Open the video with OpenCV and pull out technical metadata.
@@ -214,4 +234,5 @@ def _extract_metadata(
         duration_seconds=round(duration, 3),
         source=source,
         source_url=source_url,
+        file_sha256=file_sha256,
     )

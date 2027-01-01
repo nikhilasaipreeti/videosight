@@ -25,6 +25,7 @@ export default function VideoProcessing() {
   const [videoId, setVideoId] = useState('')
   const [mode,    setMode]    = useState('every_second')
   const [everyN,  setEveryN]  = useState(5)
+  const [framesPerSecond, setFramesPerSecond] = useState(1)
   const [conf,    setConf]    = useState(0.25)
   const [status,  setStatus]  = useState({})
   const [msgs,    setMsgs]    = useState({})
@@ -43,7 +44,13 @@ export default function VideoProcessing() {
   const extractSelectedFrames = async () => {
     const frameResult = await run(
       'frames',
-      () => extractFrames(videoId, mode, mode === 'every_n_frames' ? everyN : undefined),
+      () => extractFrames(
+        videoId,
+        mode,
+        mode === 'every_n_frames' ? undefined : undefined,
+        mode === 'every_n_frames' ? everyN : undefined,
+        mode === 'frames_per_second' ? framesPerSecond : undefined,
+      ),
     )
     mark('frames', 'done', `${frameResult.frames_extracted} frames extracted (${frameResult.extraction_mode}).`)
   }
@@ -90,15 +97,25 @@ export default function VideoProcessing() {
               className="w-full border border-slate-200 bg-white text-slate-700 rounded-xl px-3 py-2.5 text-sm
                 focus:outline-none focus:ring-2 focus:ring-purple-400">
               <option value="every_frame">Every frame</option>
-              <option value="every_second">Every second</option>
-              <option value="every_n_frames">Every N frames</option>
+              <option value="every_second">Every second (1 FPS)</option>
+              <option value="frames_per_second">Custom FPS</option>
+              <option value="every_n_frames">Exactly N frames</option>
             </select>
           </div>
           {mode === 'every_n_frames' && (
             <div>
-              <label className="text-xs text-slate-500 block mb-1.5 font-medium">Extract every N frames</label>
+              <label className="text-xs text-slate-500 block mb-1.5 font-medium">Number of frames</label>
               <input type="number" min="1" step="1" value={everyN}
                 onChange={e => setEveryN(Math.max(1, Number.parseInt(e.target.value, 10) || 1))}
+                className="w-full border border-slate-200 bg-white text-slate-700 rounded-xl px-3 py-2.5 text-sm
+                  focus:outline-none focus:ring-2 focus:ring-purple-400"/>
+            </div>
+          )}
+          {mode === 'frames_per_second' && (
+            <div>
+              <label className="text-xs text-slate-500 block mb-1.5 font-medium">Frames per second</label>
+              <input type="number" min="1" step="1" value={framesPerSecond}
+                onChange={e => setFramesPerSecond(Math.max(1, Number.parseInt(e.target.value, 10) || 1))}
                 className="w-full border border-slate-200 bg-white text-slate-700 rounded-xl px-3 py-2.5 text-sm
                   focus:outline-none focus:ring-2 focus:ring-purple-400"/>
             </div>

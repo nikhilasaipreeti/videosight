@@ -104,6 +104,12 @@ def run_tracking(
         )
 
     model = _get_model(model_name)
+    # Tracking state belongs to one video, never to the whole process lifetime.
+    # Reset Ultralytics' predictor before starting a new video sequence.
+    try:
+        model.predictor = None
+    except Exception:
+        pass
     annotated_dir = settings.annotated_dir / f"{video.video_id}_tracking"
     annotated_dir.mkdir(parents=True, exist_ok=True)
 
