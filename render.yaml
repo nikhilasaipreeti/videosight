@@ -1,1 +1,32 @@
-﻿# render config placeholder
+services:
+  - type: web
+    name: vidvision
+    runtime: python
+    region: singapore
+    plan: free
+    rootDir: .
+    buildCommand: "chmod +x build.sh && ./build.sh"
+    startCommand: "cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT"
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB_NAME
+        value: video_tracking
+      - key: STORAGE_ROOT
+        value: /tmp/storage
+      - key: VIDEOS_DIR
+        value: /tmp/storage/videos
+      - key: FRAMES_DIR
+        value: /tmp/storage/extracted_frames
+      - key: ANNOTATED_DIR
+        value: /tmp/storage/annotated_frames
+      - key: FRAME_EXTRACTION_MODE
+        value: every_second
+      - key: FRAME_EXTRACTION_N
+        value: "5"
+      - key: PYTHON_VERSION
+        value: "3.10.11"
+      - key: TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD
+        value: "1"
+      - key: MAX_FRAMES
+        value: "150"
